@@ -8,7 +8,7 @@ from shapely import distance
 from shapely import shortest_line
 from shapely import get_point
 
-from ..conf import _get_instance
+from ..conf import _get_instance_from_config
 from ..conf import config
 from ..geopandas_tools.conversion import to_geoseries
 from ..geopandas_tools.geometry_types import get_geom_type
@@ -212,7 +212,7 @@ def _shapely_snap(
     max_distance: int | float | None = None,
 ) -> GeoSeries:
     if rtree_runner is None:
-        rtree_runner = _get_instance(config, "rtree_runner", n_jobs=n_jobs)
+        rtree_runner = _get_instance_from_config(config, "rtree_runner", n_jobs=n_jobs)
 
     nearest_indices = rtree_runner.run(points, to, method="nearest")
     nearest = get_point(shortest_line(points, to[nearest_indices]), 1)

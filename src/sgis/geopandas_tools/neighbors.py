@@ -17,7 +17,7 @@ from pandas import Index
 from pandas import MultiIndex
 from pandas import Series
 
-from ..conf import _get_instance
+from ..conf import _get_instance_from_config
 from ..conf import config
 from .conversion import coordinate_array
 from .geometry_types import get_geom_type
@@ -116,7 +116,7 @@ def get_neighbor_indices(
     index_name = gdf.index.name
 
     if rtree_runner is None:
-        rtree_runner = _get_instance(config, "rtree_runner", n_jobs=n_jobs)
+        rtree_runner = _get_instance_from_config(config, "rtree_runner", n_jobs=n_jobs)
 
     if isinstance(neighbors, GeoSeries):
         neighbors = neighbors.to_frame()

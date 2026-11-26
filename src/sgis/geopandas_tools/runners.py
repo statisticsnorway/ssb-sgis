@@ -219,7 +219,7 @@ class RTreeQueryRunner(AbstractRunner):
         if (
             (self.n_jobs or 1) > 1
             and len(arr1) / self.n_jobs > 10_000
-            and len(arr1) / len(arr2)
+            and len(arr1) / len(arr2) > 2
         ):
             chunks = np.array_split(np.arange(len(arr1)), self.n_jobs)
             assert sum(len(x) for x in chunks) == len(arr1)
@@ -242,7 +242,7 @@ class RTreeQueryRunner(AbstractRunner):
         elif (
             (self.n_jobs or 1) > 1
             and len(arr2) / self.n_jobs > 10_000
-            and len(arr2) / len(arr1)
+            and len(arr2) / len(arr1) > 1
         ):
             chunks = np.array_split(np.arange(len(arr2)), self.n_jobs)
             with joblib.Parallel(self.n_jobs, backend=self.backend) as parallel:
