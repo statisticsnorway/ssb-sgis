@@ -226,14 +226,22 @@ class NorgeIBilderWms(WmsLoader):
         from owslib.wms import WebMapService
 
         if self.json_mode == "append":
-            relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles if x.get("bbox", None) is None}
+            relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles if x.get("geometry", None) is None}
         else:
             relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles}
         assert len(relevant_names), relevant_names
         if verbose:
             print(f"Loading polygon masks for {len(relevant_names)} tiles from {self.polygon_mask_url}...")
 
-        wms = WebMapService(self.polygon_mask_url, version="1.3.0", timeout=300, headers={"Accept-Encoding": "identity"})
+        for i in range(5):
+            try:
+                wms = WebMapService(self.polygon_mask_url, version="1.3.0", timeout=300, headers={"Accept-Encoding": "identity"})
+                break
+            except requests.exceptions.HTTPError as e:
+                if i == 4:
+                    raise e
+                if verbose:
+                    print(f"Error loading polygon masks: {e}. Retrying...")
 
         out = {}
 
@@ -260,7 +268,9 @@ class NorgeIBilderWms(WmsLoader):
             if not to_shapely(bbox).intersects(existing_bbox):
                 continue
 
-            out[title] = self._get_single_polygon_mask(bbox=bbox, layer=layer, wms=wms, verbose=verbose)
+            polygon_mask = self._get_single_polygon_mask(bbox=bbox, layer=layer, wms=wms, verbose=verbose)
+            if polygon_mask is not None:
+                out[title] = polygon_mask
             # polygon_masks = []
             # polygon_masks.append(self._get_single_polygon_mask(bbox=bbox, layer=layer, wms=wms, verbose=verbose))
             # for cell in make_grid_from_bbox(*bbox, gridsize=10_000, crs=25832).geometry.clip(bbox):
