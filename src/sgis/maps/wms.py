@@ -1,3 +1,4 @@
+import os
 import abc
 import datetime
 import json
@@ -5,7 +6,7 @@ import re
 from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.request import urlopen
 
 import folium
@@ -23,15 +24,17 @@ from shapely import polygons
 from shapely import set_precision
 from shapely import simplify
 from shapely.errors import GEOSException
+from urllib3.exceptions import HTTPError
 
 from ..geopandas_tools.conversion import to_gdf
 from ..geopandas_tools.conversion import to_shapely
 from ..geopandas_tools.sfilter import sfilter
+from ..geopandas_tools.bounds import make_grid_from_bbox
 from ..raster.image_collection import Band
 
 DEFAULT_YEARS: tuple[int] = tuple(
     range(
-        int(datetime.datetime.now().year) - 10,
+        int(datetime.datetime.now().year) - 20,
         int(datetime.datetime.now().year) + 1,
     )
 )
@@ -115,21 +118,35 @@ class NorgeIBilderWms(WmsLoader):
         contains: str | Iterable[str] | None = None,
         not_contains: str | Iterable[str] | None = None,
         show: bool | Iterable[int] | int = False,
-        _use_json: bool = True,
+        json_mode: Literal["read", "append", "overwrite"] = "read",
     ) -> None:
         """Initialiser."""
         self.years = [int(year) for year in years]
         self.contains = contains
         self.not_contains = not_contains
         self.show = show
-        self._use_json = _use_json
+        self.json_mode = json_mode
 
-        if self._use_json:
+        if not self.json_mode in ["read", "append", "overwrite"]:
+            raise ValueError(
+                f"Invalid json_mode: {self.json_mode}. Must be one of 'read', 'append', or 'overwrite'."
+            )   
+
+        if self.json_mode in ["read", "append"]:
             self._load_from_json()
         else:
-            self._tiles = None
+            self._tiles = []
 
-    def load_tiles(self, verbose: bool = False) -> None:
+    def load_tiles(self, years: Iterable[int | str], verbose: bool = False) -> None:
+        for i in range(5):
+            try:
+                return self._load_tiles(years=years, verbose=verbose)
+            except HTTPError as e:
+                if i == 4:
+                    raise e
+                print(f"Error loading tiles: {e}. Retrying...")
+
+    def _load_tiles(self, years: Iterable[int | str], verbose: bool = False) -> None:
         """Load all Norge i bilder tiles into self._tiles."""
         name_pattern = r"<Name>(.*?)</Name>"
         bbox_pattern = (
@@ -140,8 +157,8 @@ class NorgeIBilderWms(WmsLoader):
             r"<northBoundLatitude>(.*?)</northBoundLatitude>.*?</EX_GeographicBoundingBox>"
         )
 
-        all_tiles: list[dict] = []
-        with urlopen(self.load_url) as file:
+        existing_names = {tile["name"] for tile in self._tiles}
+        with urlopen(self.load_url, timeout=300) as file:
             xml_data: str = file.read().decode("utf-8")
 
             for text in xml_data.split('<Layer queryable="1">')[1:]:
@@ -161,6 +178,7 @@ class NorgeIBilderWms(WmsLoader):
 
                 if (
                     not name
+                    or self.json_mode == "append" and name in existing_names
                     or not any(str(year) in name for year in self.years)
                     or (
                         self.contains
@@ -191,30 +209,49 @@ class NorgeIBilderWms(WmsLoader):
                 else:
                     this_tile["year"] = "9999"
 
-                all_tiles.append(this_tile)
+                if year not in [str(y) for y in years]:
+                    continue
 
-        self._tiles = sorted(all_tiles, key=lambda x: (x["year"]))
+                self._tiles.append(this_tile)
 
+        self._tiles = sorted(self._tiles, key=lambda x: (x["year"]))
+        if verbose:
+            print(f"{len(self._tiles)=}")
         masks = self._get_norge_i_bilder_polygon_masks(verbose=verbose)
         for tile in self._tiles:
             mask = masks.get(tile["name"], None)
             tile["geometry"] = mask
 
     def _get_norge_i_bilder_polygon_masks(self, verbose: bool):
-        from owslib.util import ServiceException
         from owslib.wms import WebMapService
-        from PIL import Image
 
-        relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles}
+        if self.json_mode == "append":
+            relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles if x.get("bbox", None) is None}
+        else:
+            relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles}
         assert len(relevant_names), relevant_names
+        if verbose:
+            print(f"Loading polygon masks for {len(relevant_names)} tiles from {self.polygon_mask_url}...")
 
-        wms = WebMapService(self.polygon_mask_url, version="1.3.0")
+        wms = WebMapService(self.polygon_mask_url, version="1.3.0", timeout=300, headers={"Accept-Encoding": "identity"})
+
         out = {}
 
+        named_tiles = {tile["name"]: tile for tile in self._tiles}
         for layer in list(wms.contents):
             title = wms[layer].title
+
             if title not in relevant_names:
                 continue
+
+            if self.json_mode == "append" and named_tiles.get(title, {}).get("geometry", None) is not None:
+                if verbose:
+                    print(f"Skipping {title} because geometry already exists.")
+                continue
+
+            if verbose:
+                print(f"{title=}")
+
             bbox = wms[layer].boundingBoxWGS84
             bbox = tuple(to_gdf(bbox, crs=4326).to_crs(25832).total_bounds)
 
@@ -222,61 +259,19 @@ class NorgeIBilderWms(WmsLoader):
             existing_bbox = to_gdf(existing_bbox, crs=4326).to_crs(25832).union_all()
             if not to_shapely(bbox).intersects(existing_bbox):
                 continue
-            diffx = bbox[2] - bbox[0]
-            diffy = bbox[3] - bbox[1]
-            width = int(diffx / 40)
-            height = int(diffy / 40)
-            if not bbox:
-                continue
-            try:
-                img = wms.getmap(
-                    layers=[layer],
-                    styles=[""],  # Empty unless you know the style
-                    srs="EPSG:25832",
-                    bbox=bbox,
-                    size=(width, height),
-                    format="image/jpeg",
-                    transparent=True,
-                    bgcolor="#FFFFFF",
-                )
-            except (ServiceException, AttributeError) as e:
-                if verbose:
-                    print(type(e), e)
-                continue
 
-            arr = np.array(Image.open(BytesIO(img.read())))
-            if not np.sum(arr):
-                continue
-
-            band = Band(
-                np.where(np.any(arr != 0, axis=-1), 1, 0), bounds=bbox, crs=25832
-            )
-            polygon = band.to_geopandas()[lambda x: x["value"] == 1].geometry.values
-            polygon = make_valid(polygons(get_exterior_ring(polygon)))
-            polygon = make_valid(set_precision(polygon, 1))
-            polygon = make_valid(simplify(polygon, 100))
-            polygon = make_valid(set_precision(polygon, 1))
-            polygon = GeoSeries(polygon, crs=25832).to_crs(4326)
-            if verbose:
-                print(f"Layer name: {layer}")
-                print(f"Title: {wms[layer].title}")
-                print(f"Bounding box: {wms[layer].boundingBoxWGS84}")
-                print(f"polygon: {polygon}")
-                print("-" * 40)
-
-            for x in [0, 0.1, 0.001, 1]:
-                try:
-                    out[title] = make_valid(polygon.buffer(x).make_valid().union_all())
-                except GEOSException:
-                    pass
-                break
-
+            out[title] = self._get_single_polygon_mask(bbox=bbox, layer=layer, wms=wms, verbose=verbose)
+            # polygon_masks = []
+            # polygon_masks.append(self._get_single_polygon_mask(bbox=bbox, layer=layer, wms=wms, verbose=verbose))
+            # for cell in make_grid_from_bbox(*bbox, gridsize=10_000, crs=25832).geometry.clip(bbox):
+            #     polygon_masks.append(self._get_single_polygon_mask(bbox=cell.bounds, layer=layer, wms=wms, verbose=verbose))
+            # out[title] = shapely.union_all([mask for mask in polygon_masks if mask is not None])
         return out
 
     def get_tiles(self, mask: Any, max_zoom: int = 40) -> list:
         """Get all Norge i bilder tiles intersecting with a mask (bbox or polygon)."""
-        if self._tiles is None:
-            self.load_tiles()
+        if self.json_mode != "read":
+            self.load_tiles(years=self.years, verbose=False)
 
         if not isinstance(mask, (GeoSeries | GeoDataFrame | Geometry)):
             mask = to_shapely(mask)
@@ -315,6 +310,68 @@ class NorgeIBilderWms(WmsLoader):
 
         return tile_layers
 
+    @staticmethod
+    def _get_single_polygon_mask(bbox: tuple[float], layer: str, wms, verbose: bool = False) -> GeoSeries:
+        from owslib.util import ServiceException
+        from PIL import Image
+
+        diffx = bbox[2] - bbox[0]
+        diffy = bbox[3] - bbox[1]
+        width = int(diffx / 40)
+        height = int(diffy / 40)
+        if not bbox:
+            return
+        for i in range(10):
+            try:
+                img = wms.getmap(
+                    layers=[layer],
+                    styles=[""],
+                    srs="EPSG:25832",
+                    bbox=bbox,
+                    size=(width, height),
+                    format="image/jpeg",
+                    transparent=True,
+                    bgcolor="#FFFFFF",
+                    # timeout=300,
+                )
+                break
+            except (ServiceException, AttributeError) as e:
+                if verbose:
+                    print(type(e), e)
+                return
+            except requests.exceptions.HTTPError as e:
+                if i == 4:
+                    raise e
+                if verbose:
+                    print(type(e), e)
+            
+        arr = np.array(Image.open(BytesIO(img.read())))
+        if not np.sum(arr):
+            return
+
+        band = Band(
+            np.where(np.any(arr != 0, axis=-1), 1, 0), bounds=bbox, crs=25832
+        )
+        polygon = band.to_geopandas()[lambda x: x["value"] == 1].geometry.values
+        polygon = make_valid(polygons(get_exterior_ring(polygon)))
+        polygon = make_valid(set_precision(polygon, 1))
+        polygon = make_valid(simplify(polygon, 100))
+        polygon = make_valid(set_precision(polygon, 1))
+        polygon = GeoSeries(polygon, crs=25832).to_crs(4326)
+        if verbose:
+            print(f"Layer name: {layer}")
+            print(f"Title: {wms[layer].title}")
+            print(f"Bounding box: {wms[layer].boundingBoxWGS84}")
+            print(f"polygon: {polygon}")
+            print("-" * 40)
+
+        for x in [0, 0.1, 0.001, 1]:
+            try:
+                return make_valid(polygon.buffer(x).make_valid().union_all())
+            except GEOSException:
+                pass
+        return None
+
     def filter_tiles(
         self, mask: GeoDataFrame | GeoSeries | Geometry | tuple[float]
     ) -> list[str]:
@@ -339,12 +396,8 @@ class NorgeIBilderWms(WmsLoader):
 
     def _load_from_json(self) -> None:
         """Load tiles from json file."""
-        try:
-            with open(self._json_path, encoding="utf-8") as file:
-                self._tiles = json.load(file)
-        except FileNotFoundError:
-            self._tiles = None
-            return
+        with open(self._json_path, encoding="utf-8") as file:
+            self._tiles = json.load(file)
         self._tiles = [
             {
                 key: (
@@ -357,6 +410,26 @@ class NorgeIBilderWms(WmsLoader):
             for tile in self._tiles
             if any(str(year) in tile["name"] for year in self.years)
         ]
+
+    def _write_to_json(self) -> None:
+        """Write tiles to json file self._json_path."""
+        try:
+            os.remove(self._json_path)
+        except FileNotFoundError:
+            pass
+        with open(self._json_path, "w", encoding="utf-8") as file:
+            json.dump(
+                [
+                    {
+                        key: value if key not in ["bbox", "geometry"] else value.wkt
+                        for key, value in tile.items()
+                    }
+                    for tile in self._tiles
+                ],
+                file,
+                ensure_ascii=False,
+            )
+        print("Wrote tiles to json file:", self._json_path)
 
 
 def _get_norge_i_bilder_wmts() -> folium.TileLayer:
@@ -397,3 +470,4 @@ def _string_as_list(x: str | list[str]) -> list[str] | None:
     if not x:
         return None
     return [x] if isinstance(x, str) else list(x)
+
