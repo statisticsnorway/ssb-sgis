@@ -296,10 +296,12 @@ def not_test_wms_json():
     wms = sg.NorgeIBilderWms(json_mode="append")
     tiles_was = [x for x in wms._tiles]
     print(f"Number of tiles before loading: {len(wms._tiles)}")
-    wms.load_tiles(years=[2026], verbose=True)
+    wms.load_tiles(years=[2025, 2026], verbose=True)
     print(f"Number of tiles after loading: {len(wms._tiles)}")
-    if all(x in tiles_was for x in wms._tiles) and len(wms._tiles) > len(tiles_was):
+    if all(x in wms._tiles for x in tiles_was) and len(wms._tiles) > len(tiles_was):
         wms._write_to_json()
+    else:
+        print("No new tiles were added, skipping writing to JSON.")
 
     wms = sg.NorgeIBilderWms(json_mode="read")
     for tile in wms._tiles:

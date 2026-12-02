@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal
 from urllib.request import urlopen
+import urllib
 
 import folium
 import numpy as np
@@ -24,7 +25,7 @@ from shapely import polygons
 from shapely import set_precision
 from shapely import simplify
 from shapely.errors import GEOSException
-from urllib3.exceptions import HTTPError
+import urllib3
 
 from ..geopandas_tools.conversion import to_gdf
 from ..geopandas_tools.conversion import to_shapely
@@ -141,7 +142,7 @@ class NorgeIBilderWms(WmsLoader):
         for i in range(5):
             try:
                 return self._load_tiles(years=years, verbose=verbose)
-            except HTTPError as e:
+            except (urllib.error.HTTPError, urllib3.exceptions.HTTPError) as e:
                 if i == 4:
                     raise e
                 print(f"Error loading tiles: {e}. Retrying...")
@@ -178,8 +179,7 @@ class NorgeIBilderWms(WmsLoader):
 
                 if (
                     not name
-                    or (self.json_mode == "append"
-                    and name in existing_names)
+                    or (self.json_mode == "append" and name in existing_names)
                     or not any(str(year) in name for year in self.years)
                     or (
                         self.contains
@@ -221,7 +221,8 @@ class NorgeIBilderWms(WmsLoader):
         masks = self._get_norge_i_bilder_polygon_masks(verbose=verbose)
         for tile in self._tiles:
             mask = masks.get(tile["name"], None)
-            tile["geometry"] = mask
+            if mask is not None:
+                tile["geometry"] = mask
 
     def _get_norge_i_bilder_polygon_masks(self, verbose: bool):
         from owslib.wms import WebMapService
@@ -448,7 +449,9 @@ class NorgeIBilderWms(WmsLoader):
             json.dump(
                 [
                     {
-                        key: value if key not in ["bbox", "geometry"] else value.wkt
+                        key: (
+                            value if key not in ["bbox", "geometry"] else value.wkt
+                        )  # if hasattr(value, "wkt") else None
                         for key, value in tile.items()
                     }
                     for tile in self._tiles
