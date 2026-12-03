@@ -294,28 +294,23 @@ def not_test_explore(points_oslo, roads_oslo):
 
 def not_test_wms_json():
     wms = sg.NorgeIBilderWms(json_mode="append")
-    tiles_was = [x for x in wms._tiles]
+    tiles_was = [x for x in wms._tiles.values()]
     print(f"Number of tiles before loading: {len(wms._tiles)}")
-    wms.load_tiles(years=[2025], verbose=True)
+    print(
+        "Number of tiles without geometry: ",
+        len([x for x in tiles_was if x.get("geometry", None) is None]),
+    )
+    wms.load_tiles(verbose=True)
     print(f"Number of tiles after loading: {len(wms._tiles)}")
-    if all(x in wms._tiles for x in tiles_was) and len(wms._tiles) > len(tiles_was):
-        wms._write_to_json()
-    else:
-        print("No new tiles were added, skipping writing to JSON.")
-
-    wms = sg.NorgeIBilderWms(json_mode="append")
-    tiles_was = [x for x in wms._tiles]
-    print(f"Number of tiles before loading: {len(wms._tiles)}")
-    wms.load_tiles(years=[2024, 2025, 2026], verbose=True)
-    print(f"Number of tiles after loading: {len(wms._tiles)}")
-    if all(x in wms._tiles for x in tiles_was) and len(wms._tiles) > len(tiles_was):
+    if all(x["name"] in wms._tiles for x in tiles_was):
         wms._write_to_json()
     else:
         print("No new tiles were added, skipping writing to JSON.")
 
     wms = sg.NorgeIBilderWms(json_mode="read")
-    for tile in wms._tiles:
+    for tile in wms._tiles.values():
         bbox = sg.to_shapely(tile["bbox"])
+        assert "geometry" in tile, f"Tile {tile['name']} is missing geometry."
         polygon = sg.to_shapely(tile["geometry"])
         assert bbox.intersects(polygon)
 
@@ -331,8 +326,7 @@ def main():
 
 
 if __name__ == "__main__":
-    not_test_wms_json()
-    quit()
+    # not_test_wms_json()
 
     main()
     import cProfile

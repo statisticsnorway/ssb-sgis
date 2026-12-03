@@ -136,7 +136,7 @@ class NorgeIBilderWms(WmsLoader):
         if self.json_mode in ["read", "append"]:
             self._load_from_json()
         else:
-            self._tiles = []
+            self._tiles = {}
 
     def load_tiles(
         self, years: Iterable[int | str] | None = None, verbose: bool = False
@@ -146,13 +146,13 @@ class NorgeIBilderWms(WmsLoader):
         for i in range(5):
             try:
                 self._load_tiles(years=[str(y) for y in years], verbose=verbose)
+                break
             except (urllib.error.HTTPError, urllib3.exceptions.HTTPError) as e:
                 if i == 4:
                     raise e
                 print(f"Error loading tiles: {e}. Retrying...")
             time.sleep(2**i + 1)
 
-        self._tiles = sorted(self._tiles, key=lambda x: (x["year"]))
         if verbose:
             print(f"{len(self._tiles)=}")
         masks = self._get_norge_i_bilder_polygon_masks(years=years, verbose=verbose)
@@ -222,26 +222,38 @@ class NorgeIBilderWms(WmsLoader):
                 else:
                     this_tile["year"] = "9999"
 
-                self._tiles.append(this_tile)
+                if this_tile["name"] not in self._tiles:
+                    self._tiles[this_tile["name"]] = this_tile
 
     def _add_polygon_masks(self, masks: dict[str, Geometry]) -> None:
         """Add polygon masks to self._tiles."""
-        for tile in self._tiles:
-            mask = masks.get(tile["name"], None)
+        for name, tile in self._tiles.items():
+            mask = masks.get(name, None)
             if mask is not None:
                 tile["geometry"] = mask
+                print("hei mask is not None", name, self._tiles.get(name)["geometry"])
 
     def _get_norge_i_bilder_polygon_masks(self, years: list[str], verbose: bool):
         from owslib.wms import WebMapService
 
         if self.json_mode == "append":
             relevant_names: dict[str, str] = {
-                x["name"]: x["bbox"]
-                for x in self._tiles
-                if x.get("geometry", None) is None and x["year"] in years
+                name: x["bbox"]
+                for name, x in self._tiles.items()
+                if x.get("geometry", None) is None
+                and x["year"] in years
+                and not all(
+                    txt in name.lower() for txt in ["sentinel", "skyfri", "mosaikk"]
+                )
             }
         else:
-            relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles}
+            relevant_names: dict[str, str] = {
+                name: x["bbox"]
+                for name, x in self._tiles.items()
+                if not all(
+                    txt in name.lower() for txt in ["sentinel", "skyfri", "mosaikk"]
+                )
+            }
 
         if not len(relevant_names):
             return {}
@@ -251,7 +263,7 @@ class NorgeIBilderWms(WmsLoader):
                 f"Loading polygon masks for {len(relevant_names)} tiles from {self.polygon_mask_url}..."
             )
 
-        for i in range(8):
+        for i in range(15):
             try:
                 wms = WebMapService(
                     self.polygon_mask_url,
@@ -269,7 +281,6 @@ class NorgeIBilderWms(WmsLoader):
 
         out = {}
 
-        named_tiles = {tile["name"]: tile for tile in self._tiles}
         for layer in list(wms.contents):
             title = wms[layer].title
 
@@ -278,7 +289,7 @@ class NorgeIBilderWms(WmsLoader):
 
             if (
                 self.json_mode == "append"
-                and named_tiles.get(title, {}).get("geometry", None) is not None
+                and self._tiles.get(title, {}).get("geometry", None) is not None
             ):
                 if verbose:
                     print(f"Skipping {title} because geometry already exists.")
@@ -362,7 +373,7 @@ class NorgeIBilderWms(WmsLoader):
         height = int(diffy / 40)
         if not bbox:
             return
-        for i in range(10):
+        for i in range(15):
             try:
                 img = wms.getmap(
                     layers=[layer],
@@ -381,7 +392,7 @@ class NorgeIBilderWms(WmsLoader):
                     print(type(e), e)
                 return
             except requests.exceptions.HTTPError as e:
-                if i == 4:
+                if i == 14:
                     raise e
                 if verbose:
                     print(type(e), e)
@@ -408,8 +419,11 @@ class NorgeIBilderWms(WmsLoader):
         for x in [0, 0.1, 0.001, 1]:
             try:
                 return make_valid(polygon.buffer(x).make_valid().union_all())
-            except GEOSException:
-                pass
+            except GEOSException as e:
+                print(e)
+        print(
+            "Returned None because could not make valid polygon mask for layer:", layer
+        )
         return None
 
     def filter_tiles(
@@ -418,7 +432,7 @@ class NorgeIBilderWms(WmsLoader):
         """Filter relevant dates with pandas and geopandas because fast."""
         if not self._tiles:
             return []
-        df = pd.DataFrame(self._tiles)
+        df = pd.DataFrame(list(self._tiles.values()))
         filt = (df["name"].notna()) & (
             df["year"].str.contains("|".join([str(year) for year in self.years]))
         )
@@ -437,8 +451,8 @@ class NorgeIBilderWms(WmsLoader):
     def _load_from_json(self) -> None:
         """Load tiles from json file."""
         with open(self._json_path, encoding="utf-8") as file:
-            self._tiles = json.load(file)
-        self._tiles = [
+            tiles = json.load(file)
+        tiles = [
             {
                 key: (
                     value
@@ -447,13 +461,18 @@ class NorgeIBilderWms(WmsLoader):
                 )
                 for key, value in tile.items()
             }
-            for tile in self._tiles
+            for tile in tiles
             if any(str(year) in tile["name"] for year in self.years)
         ]
-        print(
-            len([x for x in self._tiles if x.get("geometry", None) is None]),
-            "tiles without geometry loaded from json.",
-        )
+        self._tiles: dict[str, dict] = {}
+        for tile in tiles:
+            if (
+                tile["name"] not in self._tiles
+                or tile.get("geometry", None) is not None
+            ) and not all(
+                txt in tile["name"].lower() for txt in ["sentinel", "skyfri", "mosaikk"]
+            ):
+                self._tiles[tile["name"]] = tile
 
     def _write_to_json(self) -> None:
         """Write tiles to json file self._json_path."""
@@ -470,7 +489,7 @@ class NorgeIBilderWms(WmsLoader):
                         )  # if hasattr(value, "wkt") else None
                         for key, value in tile.items()
                     }
-                    for tile in self._tiles
+                    for tile in self._tiles.values()
                 ],
                 file,
                 ensure_ascii=False,
