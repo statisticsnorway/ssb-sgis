@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Literal
+import time
 from urllib.request import urlopen
 import urllib
 
@@ -137,10 +138,11 @@ class NorgeIBilderWms(WmsLoader):
         else:
             self._tiles = []
 
-    def load_tiles(self, years: Iterable[int | str] | None = None, verbose: bool = False) -> None:
+    def load_tiles(
+        self, years: Iterable[int | str] | None = None, verbose: bool = False
+    ) -> None:
         """Load all Norge i bilder tiles."""
-        if years is None:
-            years = self.years
+        years = [str(y) for y in years or self.years]
         for i in range(5):
             try:
                 self._load_tiles(years=[str(y) for y in years], verbose=verbose)
@@ -148,6 +150,7 @@ class NorgeIBilderWms(WmsLoader):
                 if i == 4:
                     raise e
                 print(f"Error loading tiles: {e}. Retrying...")
+            time.sleep(2**i + 1)
 
         self._tiles = sorted(self._tiles, key=lambda x: (x["year"]))
         if verbose:
@@ -235,18 +238,20 @@ class NorgeIBilderWms(WmsLoader):
             relevant_names: dict[str, str] = {
                 x["name"]: x["bbox"]
                 for x in self._tiles
-                if x.get("geometry", None) is None
-                and x["year"] in years
+                if x.get("geometry", None) is None and x["year"] in years
             }
         else:
             relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles}
-        assert len(relevant_names), relevant_names
+
+        if not len(relevant_names):
+            return {}
+
         if verbose:
             print(
                 f"Loading polygon masks for {len(relevant_names)} tiles from {self.polygon_mask_url}..."
             )
 
-        for i in range(5):
+        for i in range(8):
             try:
                 wms = WebMapService(
                     self.polygon_mask_url,
@@ -260,6 +265,7 @@ class NorgeIBilderWms(WmsLoader):
                     raise e
                 if verbose:
                     print(f"Error loading polygon masks: {e}. Retrying...")
+            time.sleep(2**i + 1)
 
         out = {}
 
@@ -379,6 +385,7 @@ class NorgeIBilderWms(WmsLoader):
                     raise e
                 if verbose:
                     print(type(e), e)
+            time.sleep(2**i + 1)
 
         arr = np.array(Image.open(BytesIO(img.read())))
         if not np.sum(arr):
@@ -443,6 +450,10 @@ class NorgeIBilderWms(WmsLoader):
             for tile in self._tiles
             if any(str(year) in tile["name"] for year in self.years)
         ]
+        print(
+            len([x for x in self._tiles if x.get("geometry", None) is None]),
+            "tiles without geometry loaded from json.",
+        )
 
     def _write_to_json(self) -> None:
         """Write tiles to json file self._json_path."""
