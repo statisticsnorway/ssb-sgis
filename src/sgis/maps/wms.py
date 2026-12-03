@@ -137,17 +137,25 @@ class NorgeIBilderWms(WmsLoader):
         else:
             self._tiles = []
 
-    def load_tiles(self, years: Iterable[int | str], verbose: bool = False) -> None:
+    def load_tiles(self, years: Iterable[int | str] | None = None, verbose: bool = False) -> None:
         """Load all Norge i bilder tiles."""
+        if years is None:
+            years = self.years
         for i in range(5):
             try:
-                return self._load_tiles(years=years, verbose=verbose)
+                self._load_tiles(years=[str(y) for y in years], verbose=verbose)
             except (urllib.error.HTTPError, urllib3.exceptions.HTTPError) as e:
                 if i == 4:
                     raise e
                 print(f"Error loading tiles: {e}. Retrying...")
 
-    def _load_tiles(self, years: Iterable[int | str], verbose: bool = False) -> None:
+        self._tiles = sorted(self._tiles, key=lambda x: (x["year"]))
+        if verbose:
+            print(f"{len(self._tiles)=}")
+        masks = self._get_norge_i_bilder_polygon_masks(years=years, verbose=verbose)
+        self._add_polygon_masks(masks)
+
+    def _load_tiles(self, years: Iterable[str], verbose: bool = False) -> None:
         """Load all Norge i bilder tiles into self._tiles."""
         name_pattern = r"<Name>(.*?)</Name>"
         bbox_pattern = (
@@ -158,7 +166,6 @@ class NorgeIBilderWms(WmsLoader):
             r"<northBoundLatitude>(.*?)</northBoundLatitude>.*?</EX_GeographicBoundingBox>"
         )
 
-        existing_names = {tile["name"] for tile in self._tiles}
         with urlopen(self.load_url, timeout=300) as file:
             xml_data: str = file.read().decode("utf-8")
 
@@ -179,7 +186,6 @@ class NorgeIBilderWms(WmsLoader):
 
                 if (
                     not name
-                    or (self.json_mode == "append" and name in existing_names)
                     or not any(str(year) in name for year in self.years)
                     or (
                         self.contains
@@ -202,6 +208,9 @@ class NorgeIBilderWms(WmsLoader):
                 this_tile["name"] = name
                 this_tile["bbox"] = this_bbox
                 year = name.split(" ")[-1]
+                if year not in years:
+                    continue
+
                 is_year_or_interval: bool = all(
                     part.isnumeric() and len(part) == 4 for part in year.split("-")
                 )
@@ -210,21 +219,16 @@ class NorgeIBilderWms(WmsLoader):
                 else:
                     this_tile["year"] = "9999"
 
-                if year not in [str(y) for y in years]:
-                    continue
-
                 self._tiles.append(this_tile)
 
-        self._tiles = sorted(self._tiles, key=lambda x: (x["year"]))
-        if verbose:
-            print(f"{len(self._tiles)=}")
-        masks = self._get_norge_i_bilder_polygon_masks(verbose=verbose)
+    def _add_polygon_masks(self, masks: dict[str, Geometry]) -> None:
+        """Add polygon masks to self._tiles."""
         for tile in self._tiles:
             mask = masks.get(tile["name"], None)
             if mask is not None:
                 tile["geometry"] = mask
 
-    def _get_norge_i_bilder_polygon_masks(self, verbose: bool):
+    def _get_norge_i_bilder_polygon_masks(self, years: list[str], verbose: bool):
         from owslib.wms import WebMapService
 
         if self.json_mode == "append":
@@ -232,6 +236,7 @@ class NorgeIBilderWms(WmsLoader):
                 x["name"]: x["bbox"]
                 for x in self._tiles
                 if x.get("geometry", None) is None
+                and x["year"] in years
             }
         else:
             relevant_names: dict[str, str] = {x["name"]: x["bbox"] for x in self._tiles}
