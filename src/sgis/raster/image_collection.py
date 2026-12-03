@@ -63,7 +63,7 @@ except ImportError:
         """Placeholder."""
 
 
-from ..conf import _get_instance
+from ..conf import _get_instance_from_config
 from ..conf import config
 from ..geopandas_tools.bounds import get_total_bounds
 from ..geopandas_tools.conversion import to_bbox
@@ -423,7 +423,7 @@ class _ImageBase:
         self._path = None
         self._bbox = to_bbox(bbox) if bbox is not None else None
         if file_system is None:
-            self.file_system = _get_instance(config, "file_system")
+            self.file_system = _get_instance_from_config(config, "file_system")
         else:
             self.file_system = file_system
 

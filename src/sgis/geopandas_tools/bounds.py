@@ -111,6 +111,7 @@ class Gridlooper:
         or a (Geo)DataFrame if self.concat is True.
 
         """
+        func_name: str = func.__name__ if hasattr(func, "__name__") else str(func)
 
         def _intersects_mask(df: GeoDataFrame) -> pd.Series:
             return df.index.isin(df.sjoin(self.mask).index)
@@ -189,7 +190,16 @@ class Gridlooper:
             results.append(cell_res)
 
             if self.verbose:
-                print(f"Done with {i+1} of {n} grid cells", end="\r")
+                print(
+                    f"Done with function '{func_name}' for {i+1} of {n} grid cells",
+                    end="\r",
+                )
+
+        if self.verbose:
+            print(
+                f"Done with function '{func_name}' for {i+1} of {n} grid cells",
+                end="\n",
+            )
 
         return self._return(results, args, kwargs)
 
@@ -304,6 +314,8 @@ def gridloop(
     [1486 rows x 3 columns]
 
     """
+    func_name: str = func.__name__ if hasattr(func, "__name__") else str(func)
+
     if kwargs is None:
         kwargs = {}
     elif not isinstance(kwargs, dict):
@@ -390,7 +402,13 @@ def gridloop(
         results.append(cell_res)
 
         if verbose:
-            print(f"Done with {i+1} of {n} grid cells", end="\r")
+            print(
+                f"Done with function '{func_name}' for {i+1} of {n} grid cells",
+                end="\r",
+            )
+
+    if verbose:
+        print(f"Done with function '{func_name}' for {i+1} of {n} grid cells", end="\n")
 
     return results
 

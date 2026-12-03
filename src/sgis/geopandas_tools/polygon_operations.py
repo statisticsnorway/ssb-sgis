@@ -26,7 +26,7 @@ from shapely.errors import GEOSException
 from shapely.geometry import LinearRing
 from shapely.ops import SplitOp
 
-from ..conf import _get_instance
+from ..conf import _get_instance_from_config
 from ..conf import config
 from ..debug_config import _DEBUG_CONFIG
 from ..debug_config import _try_debug_print
@@ -783,9 +783,11 @@ def _eliminate(
         return gdf
 
     if union_runner is None:
-        union_runner = _get_instance(config, "union_runner", n_jobs=n_jobs)
+        union_runner = _get_instance_from_config(config, "union_runner", n_jobs=n_jobs)
     if overlay_runner is None:
-        overlay_runner = _get_instance(config, "overlay_runner", n_jobs=n_jobs)
+        overlay_runner = _get_instance_from_config(
+            config, "overlay_runner", n_jobs=n_jobs
+        )
 
     gdf["_range_idx_elim"] = range(len(gdf))
 
@@ -898,7 +900,7 @@ def _eliminate(
         )
     else:
         eliminated["geometry"] = union_runner.run(
-            many_hits, by="_dissolve_idx", grid_size=grid_size, n_jobs=n_jobs
+            many_hits, by="_dissolve_idx", grid_size=grid_size
         )
 
     # setting crs on the GeometryArrays to avoid warning in concat

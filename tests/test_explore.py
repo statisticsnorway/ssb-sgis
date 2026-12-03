@@ -1,7 +1,5 @@
 # %%
 import datetime
-import json
-import os
 import warnings
 from pathlib import Path
 
@@ -295,33 +293,24 @@ def not_test_explore(points_oslo, roads_oslo):
 
 
 def not_test_wms_json():
+    wms = sg.NorgeIBilderWms(json_mode="append")
+    tiles_was = [x for x in wms._tiles.values()]
+    print(f"Number of tiles before loading: {len(wms._tiles)}")
     print(
-        "IMPORTANT: if you run this function, make sure to change the global variable JSON_YEARS in wms.py"
+        "Number of tiles without geometry: ",
+        len([x for x in tiles_was if x.get("geometry", None) is None]),
     )
-    years = list(range(sg.NorgeIBilderWms._min_year, datetime.datetime.now().year + 1))
-    wms = sg.NorgeIBilderWms(years=years, _use_json=False)
     wms.load_tiles(verbose=True)
+    print(f"Number of tiles after loading: {len(wms._tiles)}")
+    if all(x["name"] in wms._tiles for x in tiles_was):
+        wms._write_to_json()
+    else:
+        print("No new tiles were added, skipping writing to JSON.")
 
-    try:
-        os.remove(sg.NorgeIBilderWms._json_path)
-    except FileNotFoundError:
-        pass
-    with open(sg.NorgeIBilderWms._json_path, "w", encoding="utf-8") as file:
-        json.dump(
-            [
-                {
-                    key: value if key not in ["bbox", "geometry"] else value.wkt
-                    for key, value in tile.items()
-                }
-                for tile in wms._tiles
-            ],
-            file,
-            ensure_ascii=False,
-        )
-
-    wms = sg.NorgeIBilderWms(years=years)
-    for tile in wms._tiles:
+    wms = sg.NorgeIBilderWms(json_mode="read")
+    for tile in wms._tiles.values():
         bbox = sg.to_shapely(tile["bbox"])
+        assert "geometry" in tile, f"Tile {tile['name']} is missing geometry."
         polygon = sg.to_shapely(tile["geometry"])
         assert bbox.intersects(polygon)
 
