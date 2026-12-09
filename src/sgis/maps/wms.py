@@ -157,6 +157,7 @@ class NorgeIBilderWms(WmsLoader):
             print(f"{len(self._tiles)=}")
         masks = self._get_norge_i_bilder_polygon_masks(years=years, verbose=verbose)
         self._add_polygon_masks(masks)
+        self._add_dates()
 
     def _load_tiles(self, years: Iterable[str], verbose: bool = False) -> None:
         """Load all Norge i bilder tiles into self._tiles."""
@@ -224,6 +225,51 @@ class NorgeIBilderWms(WmsLoader):
 
                 if this_tile["name"] not in self._tiles:
                     self._tiles[this_tile["name"]] = this_tile
+
+    def _add_dates(self):
+        from getpass import getpass
+        API = "https://backend-api.klienter-prod-k8s2.norgeibilder.no"
+        AUTH = "https://tilecache.norgeibilder.no/token/tilecache"
+
+        USER = input("Enter geoID user to fetch photoDates:")
+        if not USER:
+            print("Skipping adding photoDates because no USER provided.")
+            return
+        PASSWORD = getpass("Enter geoID password to fetch photoDates:")
+        if not PASSWORD:
+            print("Skipping adding photoDates because no USER provided.")
+            return
+
+        auth = HTTPBasicAuth(USER, PASSWORD)
+        data = {
+            "client": "requestip",
+            "expiration": "10080",
+            "f": "json",
+            "referer": "ssb.no",
+        }
+        with requests.post(AUTH, data=data, auth=auth) as response:
+            response.raise_for_status()
+            token = response.json()["token"]
+
+        response = requests.post(
+            f"{API}/projects",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "projects": [],
+                "returnMetadata": True,
+                "returnGeometry": False,
+            },
+            timeout=300,
+        )
+        response.raise_for_status()
+
+        projects = response.json().get("projects") or []
+        for project in projects:
+            name = project["projectName"]
+            if name not in self._tiles:
+                continue
+            photo_date = project["metadata"]["photoDate"]
+            self._tiles[name]["photoDate"] = photo_date[:10]
 
     def _add_polygon_masks(self, masks: dict[str, Geometry]) -> None:
         """Add polygon masks to self._tiles."""
