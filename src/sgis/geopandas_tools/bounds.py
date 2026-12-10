@@ -540,9 +540,8 @@ def make_grid_from_bbox(
             xs1.append(x1)
             ys1.append(y1)
 
-    grid_cells = box(xs0, ys0, xs1, ys1)
-
-    return gpd.GeoDataFrame(grid_cells, columns=["geometry"], crs=crs)
+    polygons = box(xs0, ys0, xs1, ys1)
+    return gpd.GeoDataFrame(polygons, columns=["geometry"], crs=crs)
 
 
 def make_grid(
@@ -658,7 +657,6 @@ def make_ssb_grid(
                     ]
                 )
             )
-
     grid = gpd.GeoDataFrame({"geometry": polygons}, crs=25833)
 
     # Make SSB id

@@ -302,6 +302,7 @@ def not_test_wms_json():
     )
     wms.load_tiles(verbose=True)
     print(f"Number of tiles after loading: {len(wms._tiles)}")
+
     if all(x["name"] in wms._tiles for x in tiles_was):
         wms._write_to_json()
     else:
