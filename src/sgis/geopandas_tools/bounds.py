@@ -13,7 +13,6 @@ from shapely import Geometry
 from shapely import box
 from shapely import extract_unique_points
 from shapely.geometry import Polygon
-import shapely
 
 from ..parallel.parallel import Parallel
 from .conversion import to_bbox
