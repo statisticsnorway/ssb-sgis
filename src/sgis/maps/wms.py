@@ -229,6 +229,7 @@ class NorgeIBilderWms(WmsLoader):
 
     def _add_dates(self):
         from getpass import getpass
+
         API = "https://backend-api.klienter-prod-k8s2.norgeibilder.no"
         AUTH = "https://tilecache.norgeibilder.no/token/tilecache"
 
