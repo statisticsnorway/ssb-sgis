@@ -5658,4 +5658,4 @@ xarray = ["rioxarray", "xarray"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "53e92555d33e522882db40fd286305acd725b413ac438e79839e00fcf5c515f4"
+content-hash = "faac2f5750b80aaf6783fab63ea28376b7ad94a9cf4bf871939c019971670651"
