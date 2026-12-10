@@ -1,11 +1,9 @@
-import os
 import abc
 import datetime
 import json
 import re
 from collections.abc import Iterable
 from io import BytesIO
-from pathlib import Path
 from typing import Any, Literal
 import time
 from urllib.request import urlopen
@@ -26,6 +24,7 @@ from shapely import polygons
 from shapely import set_precision
 from shapely import simplify
 from shapely.errors import GEOSException
+from upath import UPath
 import urllib3
 
 from ..geopandas_tools.conversion import to_gdf
@@ -109,7 +108,7 @@ class NorgeIBilderWms(WmsLoader):
     )
 
     _min_year: int = 1935
-    _json_path = Path(__file__).parent / "norge_i_bilder.json"
+    _json_path: UPath = UPath(__file__).parent / "norge_i_bilder.json"
 
     wms_class: type = folium.WmsTileLayer
 
@@ -212,6 +211,7 @@ class NorgeIBilderWms(WmsLoader):
                 this_tile["name"] = name
                 this_tile["bbox"] = this_bbox
                 year = name.split(" ")[-1]
+
                 if year not in years:
                     continue
 
@@ -224,6 +224,7 @@ class NorgeIBilderWms(WmsLoader):
                     this_tile["year"] = "9999"
 
                 if this_tile["name"] not in self._tiles:
+                    print("Adding tile:", this_tile["name"])
                     self._tiles[this_tile["name"]] = this_tile
 
     def _add_dates(self):
@@ -264,6 +265,7 @@ class NorgeIBilderWms(WmsLoader):
         response.raise_for_status()
 
         projects = response.json().get("projects") or []
+        published_dates = {}
         for project in projects:
             name = project["projectName"]
             if name not in self._tiles:
@@ -496,7 +498,7 @@ class NorgeIBilderWms(WmsLoader):
 
     def _load_from_json(self) -> None:
         """Load tiles from json file."""
-        with open(self._json_path, encoding="utf-8") as file:
+        with self._json_path.open("r", encoding="utf-8") as file:
             tiles = json.load(file)
         tiles = [
             {
@@ -522,11 +524,7 @@ class NorgeIBilderWms(WmsLoader):
 
     def _write_to_json(self) -> None:
         """Write tiles to json file self._json_path."""
-        try:
-            os.remove(self._json_path)
-        except FileNotFoundError:
-            pass
-        with open(self._json_path, "w", encoding="utf-8") as file:
+        with self._json_path.open("w", encoding="utf-8") as file:
             json.dump(
                 [
                     {
