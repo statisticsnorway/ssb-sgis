@@ -222,11 +222,11 @@ def get_cluster_mapper(
     return get_cluster_mapper_from_neighbors(neighbors)
 
 
-def get_cluster_mapper_from_neighbors(neighbors: Mapping):
+def get_cluster_mapper_from_neighbors(neighbors: pd.Series):
     """Get a list of cluster indices corresponding to the order of the input geometries.
     
     Args: 
-        neighbors: Mapping with neighbor pairs in object's 'items' attribute.
+        neighbors: pd.Series with neighbor pairs in object's 'items' attribute.
 
     Returns:
         A list of cluster indices corresponding to the order of the input geometries.
