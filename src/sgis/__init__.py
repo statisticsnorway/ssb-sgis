@@ -72,6 +72,7 @@ from .geopandas_tools.polygon_operations import eliminate_by_largest
 from .geopandas_tools.polygon_operations import eliminate_by_longest
 from .geopandas_tools.polygon_operations import eliminate_by_smallest
 from .geopandas_tools.polygon_operations import get_cluster_mapper
+from .geopandas_tools.polygon_operations import get_cluster_mapper_from_neighbors
 from .geopandas_tools.polygon_operations import get_gaps
 from .geopandas_tools.polygon_operations import get_holes
 from .geopandas_tools.polygon_operations import get_polygon_clusters

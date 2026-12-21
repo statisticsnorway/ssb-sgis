@@ -1,6 +1,7 @@
 """Functions for polygon geometries."""
 
 from collections.abc import Callable
+from collections.abc import Mapping
 
 import networkx as nx
 import numpy as np
@@ -209,7 +210,10 @@ def get_cluster_mapper(
     """Returns a list of cluster indices corresponding to the order of the input GeoDataFrame or GeoSeries."""
     gdf = gdf.reset_index(drop=True)
     neighbors = get_neighbor_indices(gdf, gdf, predicate=predicate)
+    return get_cluster_mapper_from_neighbors(neighbors)
 
+
+def get_cluster_mapper_from_neighbors(neighbors: Mapping):
     edges = [(source, target) for source, target in neighbors.items()]
 
     graph = nx.Graph()
