@@ -206,10 +206,30 @@ def get_polygon_clusters(
 def get_cluster_mapper(
     gdf: GeoDataFrame | GeoSeries, predicate: str = "intersects"
 ) -> list[int]:
-    """Returns a list of cluster indices corresponding to the order of the input GeoDataFrame or GeoSeries."""
+    """Get a list of cluster indices corresponding to the order of the input geometries.
+
+    Args:
+        gdf: Geometries to find clusters in.
+        predicate: Spatial predicate.
+
+    Returns:
+        A list of cluster indices corresponding to the order of the input geometries.
+
+    """
     gdf = gdf.reset_index(drop=True)
     neighbors = get_neighbor_indices(gdf, gdf, predicate=predicate)
+    return get_cluster_mapper_from_neighbors(neighbors)
 
+
+def get_cluster_mapper_from_neighbors(neighbors: pd.Series) -> list[int]:
+    """Get a list of cluster indices corresponding to the order of the input geometries.
+
+    Args:
+        neighbors: pd.Series with neighbor pairs in object's 'items' attribute.
+
+    Returns:
+        A list of cluster indices corresponding to the order of the input geometries.
+    """
     edges = [(source, target) for source, target in neighbors.items()]
 
     graph = nx.Graph()
