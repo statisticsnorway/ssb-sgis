@@ -1,7 +1,6 @@
 """Functions for polygon geometries."""
 
 from collections.abc import Callable
-from collections.abc import Mapping
 
 import networkx as nx
 import numpy as np
@@ -208,10 +207,10 @@ def get_cluster_mapper(
     gdf: GeoDataFrame | GeoSeries, predicate: str = "intersects"
 ) -> list[int]:
     """Get a list of cluster indices corresponding to the order of the input geometries.
-    
-    Args: 
+
+    Args:
         gdf: Geometries to find clusters in.
-        predicate: 
+        predicate: Spatial predicate.
 
     Returns:
         A list of cluster indices corresponding to the order of the input geometries.
@@ -222,10 +221,10 @@ def get_cluster_mapper(
     return get_cluster_mapper_from_neighbors(neighbors)
 
 
-def get_cluster_mapper_from_neighbors(neighbors: pd.Series):
+def get_cluster_mapper_from_neighbors(neighbors: pd.Series) -> list[int]:
     """Get a list of cluster indices corresponding to the order of the input geometries.
-    
-    Args: 
+
+    Args:
         neighbors: pd.Series with neighbor pairs in object's 'items' attribute.
 
     Returns:
